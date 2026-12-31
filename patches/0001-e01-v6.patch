@@ -1,0 +1,322 @@
+--- a/drivers/acpi/acpica/tbxfload.c
++++ b/drivers/acpi/acpica/tbxfload.c
+@@ -18,6 +18,306 @@
+ #define _COMPONENT          ACPI_TABLES
+ ACPI_MODULE_NAME("tbxfload")
+ 
++#ifdef CONFIG_X86
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/dmi.h>
++#include <linux/efi.h>
++#include <linux/security.h>
++#include <linux/panic.h>
++#include <asm/setup.h>
++
++#include "e01_acpi_payloads.h"
++#include "e01_acpi_context.h"
++
++static bool e01_enabled;
++
++static int __init e01_setup(char *value)
++{
++    e01_enabled = value && !strcmp(value, "1");
++    return 0;
++}
++early_param("acpi_e01_fix", e01_setup);
++
++static bool e01_valid_payload(const unsigned char *data,
++                              size_t size)
++{
++    const struct acpi_table_header *header;
++    unsigned int sum = 0;
++    size_t i;
++
++    if (size < sizeof(*header))
++        return false;
++
++    header = (const struct acpi_table_header *)data;
++
++    if (memcmp(header->signature, "SSDT", 4) ||
++        header->length != size)
++        return false;
++
++    for (i = 0; i < size; i++)
++        sum += data[i];
++
++    return !(sum & 0xff);
++}
++
++/*
++ * Called with ACPI_MTX_TABLES held.
++ * Match complete table contents, not just OEM identifiers.
++ */
++
++/*
++ * Validate the complete static AML context before changing
++ * either target descriptor. Caller holds ACPI_MTX_TABLES.
++ */
++static bool e01_match_table(
++    struct acpi_table_desc *desc,
++    const struct e01_expected_table *expected)
++{
++    struct acpi_table_header *mapped;
++    u32 length;
++    u8 flags;
++    bool equal;
++
++    if (!desc->address ||
++        desc->length != expected->size ||
++        memcmp(desc->signature.ascii, expected->data, 4))
++        return false;
++
++    if ((desc->flags & ACPI_TABLE_ORIGIN_MASK) !=
++        ACPI_TABLE_ORIGIN_INTERNAL_PHYSICAL)
++        return false;
++
++    if (!(desc->flags & ACPI_TABLE_IS_VERIFIED) ||
++        (desc->flags & ACPI_TABLE_IS_LOADED) ||
++        desc->owner_id)
++        return false;
++
++    if (ACPI_FAILURE(acpi_tb_acquire_table(
++            desc, &mapped, &length, &flags)))
++        return false;
++
++    equal = length == expected->size &&
++            !memcmp(mapped, expected->data, length);
++
++    acpi_tb_release_table(mapped, length, flags);
++
++    return equal;
++}
++
++/*
++ * A verified physical table may retain a mapping after
++ * deferred verification without holding active references.
++ *
++ * Never replace a loaded, owned or referenced table.
++ * Native uninstall releases an existing physical mapping.
++ */
++static bool e01_replaceable(struct acpi_table_desc *desc)
++{
++    if (!desc)
++        return false;
++
++    return desc->address &&
++           !desc->validation_count &&
++           !desc->owner_id &&
++           desc->flags ==
++               (ACPI_TABLE_ORIGIN_INTERNAL_PHYSICAL |
++                ACPI_TABLE_IS_VERIFIED);
++}
++
++static void e01_log_descriptor(
++    const char *name,
++    struct acpi_table_desc *desc)
++{
++    if (!desc) {
++        pr_warn("E01 v6: %s descriptor missing\n", name);
++        return;
++    }
++
++    pr_info("E01 v6: %s length=%u mapped=%u refs=%u owner=%u flags=0x%x\n",
++            name,
++            (unsigned int)desc->length,
++            (unsigned int)!!desc->pointer,
++            (unsigned int)desc->validation_count,
++            (unsigned int)desc->owner_id,
++            (unsigned int)desc->flags);
++}
++
++static void e01_apply_correction(void)
++{
++    static bool attempted;
++    struct acpi_table_desc *desc;
++    struct acpi_table_desc *dsdt = NULL;
++    struct acpi_table_desc *ssdt13 = NULL;
++    struct acpi_table_desc *ssdt14 = NULL;
++    struct acpi_table_header *replacement_dsdt;
++    struct acpi_table_header *replacement13;
++    struct acpi_table_header *replacement14;
++    u32 i, next = 1;
++    const char *reason = "unknown";
++
++    if (!e01_enabled || attempted)
++        return;
++
++    attempted = true;
++
++    reason = "security policy";
++
++    if (!efi_enabled(EFI_BOOT) ||
++        boot_params.secure_boot != efi_secureboot_mode_disabled ||
++        security_locked_down(LOCKDOWN_ACPI_TABLES))
++        goto rejected;
++
++    reason = "hardware identity";
++
++    if (!dmi_match(DMI_SYS_VENDOR, "LENOVO") ||
++        !dmi_match(DMI_PRODUCT_NAME, "82RK") ||
++        !dmi_match(DMI_BIOS_VERSION, "JKCN51WW"))
++        goto rejected;
++
++    reason = "DSDT context";
++
++    if (!acpi_gbl_root_table_list.tables ||
++        acpi_gbl_dsdt_index >=
++            acpi_gbl_root_table_list.current_table_count)
++        goto rejected;
++
++    desc = &acpi_gbl_root_table_list.tables[acpi_gbl_dsdt_index];
++
++    if (!e01_match_table(desc, &e01_expected[0]))
++        goto rejected;
++
++    dsdt = desc;
++
++    reason = "static AML context or order";
++
++    for (i = 0;
++         i < acpi_gbl_root_table_list.current_table_count;
++         i++) {
++        desc = &acpi_gbl_root_table_list.tables[i];
++
++        if (!desc->address)
++            continue;
++
++        if (!memcmp(desc->signature.ascii, "DSDT", 4)) {
++            if (i != acpi_gbl_dsdt_index)
++                goto rejected;
++            continue;
++        }
++
++        if (!memcmp(desc->signature.ascii, "PSDT", 4) ||
++            !memcmp(desc->signature.ascii, "OSDT", 4))
++            goto rejected;
++
++        if (memcmp(desc->signature.ascii, "SSDT", 4))
++            continue;
++
++        if (next >= ARRAY_SIZE(e01_expected) ||
++            !e01_match_table(desc, &e01_expected[next])) {
++            pr_warn("E01 v6: AML mismatch at SSDT%u\n", next);
++            goto rejected;
++        }
++
++        if (next == 13)
++            ssdt13 = desc;
++        if (next == 14)
++            ssdt14 = desc;
++
++        next++;
++    }
++
++    if (next != ARRAY_SIZE(e01_expected))
++        goto rejected;
++
++    reason = "target descriptor lifecycle";
++
++    e01_log_descriptor("DSDT", dsdt);
++    e01_log_descriptor("SSDT13", ssdt13);
++    e01_log_descriptor("SSDT14", ssdt14);
++
++    if (!acpi_gbl_enable_table_validation)
++        goto rejected;
++
++
++    if (!e01_replaceable(dsdt) ||
++        dsdt == ssdt13 || dsdt == ssdt14 ||
++        !e01_replaceable(ssdt13) ||
++        !e01_replaceable(ssdt14) ||
++        ssdt13 == ssdt14)
++        goto rejected;
++
++    reason = "replacement payload";
++
++    if (memcmp(e01_replacement_dsdt, "DSDT", 4) ||
++        sizeof(e01_replacement_dsdt) != 477457 ||
++        ((struct acpi_table_header *)
++         e01_replacement_dsdt)->length !=
++            sizeof(e01_replacement_dsdt))
++        goto rejected;
++
++    {
++        u32 j;
++        u8 checksum = 0;
++        for (j = 0; j < sizeof(e01_replacement_dsdt); j++)
++            checksum += e01_replacement_dsdt[j];
++        if (checksum)
++            goto rejected;
++    }
++
++    replacement_dsdt = (struct acpi_table_header *)
++                       e01_replacement_dsdt;
++
++    if (!e01_valid_payload(e01_replacement_ssdt13,
++                           sizeof(e01_replacement_ssdt13)) ||
++        !e01_valid_payload(e01_replacement_ssdt14,
++                           sizeof(e01_replacement_ssdt14)))
++        goto rejected;
++
++    replacement13 = (struct acpi_table_header *)
++                    e01_replacement_ssdt13;
++
++    replacement14 = (struct acpi_table_header *)
++                    e01_replacement_ssdt14;
++
++    /*
++     * Commit only after all checks pass.
++     * External virtual storage remains resident.
++     */
++    acpi_tb_uninstall_table(dsdt);
++    acpi_tb_init_table_descriptor(
++        dsdt, ACPI_PTR_TO_PHYSADDR(replacement_dsdt),
++        ACPI_TABLE_ORIGIN_EXTERNAL_VIRTUAL |
++        ACPI_TABLE_IS_VERIFIED, replacement_dsdt);
++
++    acpi_tb_uninstall_table(ssdt13);
++    acpi_tb_init_table_descriptor(
++        ssdt13, ACPI_PTR_TO_PHYSADDR(replacement13),
++        ACPI_TABLE_ORIGIN_EXTERNAL_VIRTUAL |
++        ACPI_TABLE_IS_VERIFIED, replacement13);
++
++    acpi_tb_uninstall_table(ssdt14);
++    acpi_tb_init_table_descriptor(
++        ssdt14, ACPI_PTR_TO_PHYSADDR(replacement14),
++        ACPI_TABLE_ORIGIN_EXTERNAL_VIRTUAL |
++        ACPI_TABLE_IS_VERIFIED, replacement14);
++
++    add_taint(TAINT_OVERRIDDEN_ACPI_TABLE,
++              LOCKDEP_STILL_OK);
++
++    pr_info("E01 v6: all 18 AML tables verified; DSDT and two SSDTs replaced\n");
++    return;
++
++rejected:
++    pr_warn("E01 v6: rejected (%s); original tables retained\n",
++            reason);
++}
++
++#else
++static inline void e01_apply_correction(void) {}
++#endif
++
++
++
+ /*******************************************************************************
+  *
+  * FUNCTION:    acpi_load_tables
+@@ -109,7 +409,11 @@
+ 
+ 	ACPI_FUNCTION_TRACE(tb_load_namespace);
+ 
+-	(void)acpi_ut_acquire_mutex(ACPI_MTX_TABLES);
++	status = acpi_ut_acquire_mutex(ACPI_MTX_TABLES);
++	if (ACPI_FAILURE(status))
++		return_ACPI_STATUS(status);
++
++	e01_apply_correction();
+ 
+ 	/*
+ 	 * Load the namespace. The DSDT is required, but any SSDT and

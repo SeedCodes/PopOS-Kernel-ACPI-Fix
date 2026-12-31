@@ -1,0 +1,95 @@
+{
+  "hardware": {
+    "vendor": "LENOVO",
+    "product": "82RK",
+    "bios": "JKCN51WW"
+  },
+  "original": {
+    "DSDT": {
+      "size": 477430,
+      "sha256": "04f97eb7bec7764d6b5369b03ddc0e3437a197f880b4f4fbe04dfc7fb5b2ce8f"
+    },
+    "SSDT1": {
+      "size": 48429,
+      "sha256": "fa363a249e5bc04ac2a505818990a9e97374670e4a83f44f734bbb6246d9a05e"
+    },
+    "SSDT2": {
+      "size": 908,
+      "sha256": "57ece37b8792220bdd075a4038a0fa3f9631eb55bfb827c15ee99da9b6fcbbe6"
+    },
+    "SSDT3": {
+      "size": 23857,
+      "sha256": "c628f02d14a8ac6defd0aab0ca683579cc8f195c6311a78674efa55d62c9a2c1"
+    },
+    "SSDT4": {
+      "size": 11042,
+      "sha256": "9c0a9a54262310c72dd9056e3cf380a4b1a7dd7afd9f499b45ce6ab689b7cab4"
+    },
+    "SSDT5": {
+      "size": 13267,
+      "sha256": "7cda7852494ff42e5fb48d36e7dc5504572f9936ca24a087dc7c9a81b55e51c1"
+    },
+    "SSDT6": {
+      "size": 54225,
+      "sha256": "fee691c6bf309029e3954527e591139208c3578004f27edb8b6581dbec4e746f"
+    },
+    "SSDT7": {
+      "size": 1915,
+      "sha256": "99a6171f915b10b9523d227aa4e9230883fb881e235b52fb24ad8babaff5e5cb"
+    },
+    "SSDT8": {
+      "size": 4389,
+      "sha256": "8e54d4ad70a6f8c7691459fe38b4125497e202ad55ec13a5f9916db8007ff827"
+    },
+    "SSDT9": {
+      "size": 2777,
+      "sha256": "7dc07d8802c60de79127a5b00574a3e10326c2996dad7d41f74dfb40c5cdd735"
+    },
+    "SSDT10": {
+      "size": 9047,
+      "sha256": "0802b1d334c93c571809665c3649b6ec71c26a19ad67c304e9d40fbe9ad7baee"
+    },
+    "SSDT11": {
+      "size": 35704,
+      "sha256": "4cef33cb9ed703f6e746048335430cd6d3e548c9e22778859bb72b781d153f79"
+    },
+    "SSDT12": {
+      "size": 7438,
+      "sha256": "65ea1071c7e7dde6a0e7a9ea2eb191d903006c11d027ae0c8799aa451bb0d9e3"
+    },
+    "SSDT13": {
+      "size": 92,
+      "sha256": "79156714a6129d8a9f58843e2f44062d7c3cf0dfaa13b191c533956fd32e50bf"
+    },
+    "SSDT14": {
+      "size": 3032,
+      "sha256": "76848cd4ec6af2cb07e770b10de41c31bee0689df234a28f89b48a414d88591f"
+    },
+    "SSDT15": {
+      "size": 15082,
+      "sha256": "3dc3629b20f66d3aa8b4eea80aca0d5db05d446f1ed0abf9156ca485467c50ec"
+    },
+    "SSDT16": {
+      "size": 14810,
+      "sha256": "aa06f9cfb4e6fcc9762adb8e83cc086e151673fb570ba65511cb26f69f3a1416"
+    },
+    "SSDT17": {
+      "size": 248,
+      "sha256": "6aab964f730b87e5c0ec471460433ab45461dda394a6430635812097132f6e87"
+    }
+  },
+  "corrected": {
+    "DSDT": {
+      "size": 477457,
+      "sha256": "a808e6421681eae9ab5c53fe855acfbb12d93e3b74cb78a68254a89f334e6a18"
+    },
+    "SSDT13": {
+      "size": 36,
+      "sha256": "67c29b21225394bd95131bb948104c5715fe1bdac75b861fe461d456fe829fe4"
+    },
+    "SSDT14": {
+      "size": 2518,
+      "sha256": "b0d2d178d73fecdd071021f53f25da051534bb811782294e64e44766b856b956"
+    }
+  }
+}
